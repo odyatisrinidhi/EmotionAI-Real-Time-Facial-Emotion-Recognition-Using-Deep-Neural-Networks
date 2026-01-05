@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Hand Gesture Detection</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+    }
+    #video {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+    #canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 1;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+    }
+    #gestureLabel {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      font-size: 2rem;
+      color: white;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 10px 20px;
+      border-radius: 8px;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <video autoplay playsinline muted id="video"></video>
+  <canvas id="canvas"></canvas>
+  <div id="gestureLabel">Detecting...</div>
+
+  <!-- MediaPipe -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.min.js"></script>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const gestureLabel = document.getElementById('gestureLabel');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    // Camera setup
+    navigator.mediaDevices.getUserMedia({ video: true })
+      .then(stream => video.srcObject = stream)
+      .catch(err => {
+        console.error("Camera error", err);
+        alert("Camera permission needed. Run via localhost or HTTPS.");
+      });
+
+    // Gesture detection logic
+    function getGesture(landmarks) {
+      const fingerFolded = (tip, pip) => landmarks[tip].y > landmarks[pip].y;
+
+      const thumb = landmarks[4].x < landmarks[3].x; // Right hand
+      const index = !fingerFolded(8, 6);
+      const middle = !fingerFolded(12, 10);
+      const ring = !fingerFolded(16, 14);
+      const pinky = !fingerFolded(20, 18);
+
+      const extended = [thumb, index, middle, ring, pinky];
+      const count = extended.filter(e => e).length;
+
+      if (count === 5) return "Open Palm ✋";
+      if (!index && !middle && !ring && !pinky) return "Thumbs Up 👍";
+      if (index && middle && !ring && !pinky) return "Peace ✌️";
+      if (count === 0) return "Fist ✊";
+
+      return "Gesture: " + count + " fingers";
+    }
+
+    // MediaPipe Hands setup
+    const hands = new Hands({
+      locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.7
+    });
+
+    hands.onResults(results => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const landmarks = results.multiHandLandmarks[0];
+
+        drawConnectors(ctx, landmarks, HAND_CONNECTIONS, { color: '#0f0', lineWidth: 4 });
+        drawLandmarks(ctx, landmarks, { color: '#f00', lineWidth: 2 });
+
+        const gesture = getGesture(landmarks);
+        gestureLabel.textContent = gesture;
+      } else {
+        gestureLabel.textContent = "No hand detected";
+      }
+    });
+
+    // Process video
+    video.addEventListener('loadeddata', () => {
+      const loop = async () => {
+        await hands.send({ image: video });
+        requestAnimationFrame(loop);
+      };
+      loop();
+    });
+  </script>
+</body>
+</html>
